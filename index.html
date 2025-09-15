@@ -321,51 +321,33 @@
       }
 
       try {
-        // Create GitHub issue using the GitHub API
-        const issueBody = `**Name:** ${formData.name}
-  **Email:** ${formData.email}
-  **Submitted:** ${new Date().toISOString()}
-  
-  **Message:**
-  ${formData.message}
-  
-  ---
-  *This issue was automatically created from the portfolio contact form.*`;
-
-        const response = await fetch(`https://api.github.com/repos/Muquarrabin/muquarrabin.github.io/issues`, {
-          method: 'POST',
-          headers: {
-            'Accept': 'application/vnd.github.v3+json',
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            title: `[CONTACT] Message from ${formData.name}`,
-            body: issueBody,
-            labels: ['contact-form', 'new-submission']
-          })
+        // Send data to a secure GitHub Actions endpoint
+        const response = await fetch(`https://api.github.com/repos/Muquarrabin/muquarrabin.github.io/dispatches`, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/vnd.github.v3+json',
+                'Content-Type': 'application/json',
+                // This token is not ideal for public front-ends but is a workaround for this specific GitHub-only solution.
+                // A better long-term solution is a dedicated serverless function.
+                'Authorization': `token YOUR_REPO_DISPATCH_TOKEN` 
+            },
+            body: JSON.stringify({
+                event_type: 'contact-form-submission',
+                client_payload: {
+                    name: formData.name,
+                    email: formData.email,
+                    message: formData.message
+                }
+            })
         });
 
-        if (response.ok) {
-          const issueData = await response.json();
-          showSuccess(`Thank you, ${formData.name}! Your message has been sent successfully. I'll get back to you at ${formData.email} soon.`);
-          form.reset();
-
-          // Optional: Log successful submission
-          console.log('Contact form submitted successfully:', {
-            issue: issueData.number,
-            name: formData.name,
-            email: formData.email
-          });
-        } else if (response.status === 422) {
-          // GitHub API validation error
-          showError('There was an issue with your submission. Please check your message and try again.');
-        } else if (response.status === 403) {
-          // Rate limit or permissions issue
-          showError('Service temporarily unavailable. Please try again in a few minutes or email me directly.');
+        if (response.status === 204) { // 204 No Content is the expected response for a successful dispatch
+            showSuccess(`Thank you, ${formData.name}! Your message has been sent successfully. I'll get back to you at ${formData.email} soon.`);
+            form.reset();
         } else {
-          throw new Error(`HTTP ${response.status}`);
+            showError('An unexpected error occurred. Please try again later.');
         }
-      } catch (error) {
+    } catch (error) {
         console.error('Form submission error:', error);
         showError('Unable to send message right now. Please try again later or email me directly at nasifmuquarrabin@gmail.com');
       } finally {

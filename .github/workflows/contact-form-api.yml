@@ -1,0 +1,30 @@
+# .github/workflows/contact-form-api.yml
+name: Contact Form API
+
+on:
+  repository_dispatch:
+    types: [contact-form-submission]
+
+jobs:
+  create-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create Issue from Form Submission
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const payload = context.payload.client_payload;
+            github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[CONTACT] Message from ${payload.name}`,
+              body: `**Name:** ${payload.name}\n**Email:** ${payload.email}\n**Submitted:** ${new Date().toISOString()}\n\n**Message:**\n${payload.message}\n\n---\n*This issue was automatically created from the portfolio contact form.*`,
+              labels: ['contact-form', 'new-submission']
+            });
+
+      - name: Run Existing Contact Form Workflow
+        uses: peter-evans/repository-dispatch@v2
+        with:
+          token: ${{ secrets.GH_TOKEN }}
+          event: trigger-contact-form
+          client_payload: '{"issue_number": "${{ steps.create-issue.outputs.issue_number }}"}'

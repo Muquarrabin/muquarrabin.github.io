@@ -1,32 +1,31 @@
-# .github/workflows/contact-form.yml
+# .github/workflows/contact-form.yml (Updated)
 name: Handle Contact Form Submission
 
 on:
-  issues:
-    types: [opened]
+  repository_dispatch:
+    types: [contact-form-submission]
 
 jobs:
-  handle-contact-form:
+  handle-submission:
     runs-on: ubuntu-latest
-    if: contains(github.event.issue.title, '[CONTACT]')
-    
     steps:
-      - name: Parse Contact Form Data
-        id: parse
-        run: |
-          # Extract form data from issue body
-          ISSUE_BODY="${{ github.event.issue.body }}"
-          
-          # Parse the structured form data
-          NAME=$(echo "$ISSUE_BODY" | grep -oP '(?<=\*\*Name:\*\* ).*' || echo "Not provided")
-          EMAIL=$(echo "$ISSUE_BODY" | grep -oP '(?<=\*\*Email:\*\* ).*' || echo "Not provided")
-          MESSAGE=$(echo "$ISSUE_BODY" | sed -n '/\*\*Message:\*\*/,$p' | tail -n +2 || echo "Not provided")
-          
-          echo "name=$NAME" >> $GITHUB_OUTPUT
-          echo "email=$EMAIL" >> $GITHUB_OUTPUT
-          echo "message<<EOF" >> $GITHUB_OUTPUT
-          echo "$MESSAGE" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+      - name: Create GitHub Issue
+        id: create_issue
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const payload = context.payload.client_payload;
+            const issue = await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[CONTACT] Message from ${payload.name}`,
+              body: `**Name:** ${payload.name}\n**Email:** ${payload.email}\n**Submitted:** ${new Date().toISOString()}\n\n**Message:**\n${payload.message}\n\n---\n*This issue was automatically created from the portfolio contact form.*`,
+              labels: ['contact-form', 'new-submission']
+            });
+            core.setOutput('issue_number', issue.data.number);
+            core.setOutput('name', payload.name);
+            core.setOutput('email', payload.email);
+            core.setOutput('message', payload.message);
 
       - name: Send Email Notification
         uses: dawidd6/action-send-mail@v3
@@ -35,47 +34,33 @@ jobs:
           server_port: 587
           username: ${{ secrets.EMAIL_USER }}
           password: ${{ secrets.EMAIL_PASS }}
-          subject: "New Contact Form Submission from ${{ steps.parse.outputs.name }}"
+          subject: "New Contact Form Submission from ${{ steps.create_issue.outputs.name }}"
           to: nasifmuquarrabin@gmail.com
           from: ${{ secrets.EMAIL_USERNAME }}
           html_body: |
             <h2>New Contact Form Submission</h2>
-            <p><strong>Name:</strong> ${{ steps.parse.outputs.name }}</p>
-            <p><strong>Email:</strong> <a href="mailto:${{ steps.parse.outputs.email }}">${{ steps.parse.outputs.email }}</a></p>
+            <p><strong>Name:</strong> ${{ steps.create_issue.outputs.name }}</p>
+            <p><strong>Email:</strong> <a href="mailto:${{ steps.create_issue.outputs.email }}">${{ steps.create_issue.outputs.email }}</a></p>
             <p><strong>Submitted:</strong> ${{ github.event.issue.created_at }}</p>
             <p><strong>Message:</strong></p>
             <blockquote style="margin-left: 20px; border-left: 3px solid #4F46E5; padding-left: 15px; font-style: italic; background-color: #f8fafc; padding: 10px;">
-              ${{ steps.parse.outputs.message }}
+              ${{ steps.create_issue.outputs.message }}
             </blockquote>
-            
-            <hr>
-            <p style="color: #666; font-size: 12px;">This message was sent from your portfolio contact form at https://muquarrabin.github.io</p>
 
-      - name: Add Response Comment
+      - name: Add Response Comment and Close Issue
         uses: actions/github-script@v6
         with:
           script: |
             github.rest.issues.createComment({
-              issue_number: context.issue.number,
+              issue_number: ${{ steps.create_issue.outputs.issue_number }},
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: '✅ Thank you **${{ steps.parse.outputs.name }}** for your message! I have received your contact form submission and will get back to you at **${{ steps.parse.outputs.email }}** soon.\n\n*This is an automated response from my portfolio contact form.*'
+              body: '✅ Thank you **${{ steps.create_issue.outputs.name }}** for your message! I have received your contact form submission and will get back to you at **${{ steps.create_issue.outputs.email }}** soon.\n\n*This is an automated response from my portfolio contact form.*'
             });
-
-      - name: Close and Label Issue
-        uses: actions/github-script@v6
-        with:
-          script: |
             github.rest.issues.update({
-              issue_number: context.issue.number,
+              issue_number: ${{ steps.create_issue.outputs.issue_number }},
               owner: context.repo.owner,
               repo: context.repo.repo,
               state: 'closed',
               labels: ['contact-form', 'processed', 'email-sent']
             });
-
-      - name: Log Submission
-        run: |
-          echo "✅ Contact form submission processed successfully!"
-          echo "📧 Email sent to: nasifmuquarrabin@gmail.com"
-          echo "👤 From: ${{ steps.parse.outputs.name }} (${{ steps.parse.outputs.email }})"
